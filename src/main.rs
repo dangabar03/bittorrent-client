@@ -1,4 +1,6 @@
+use serde_json::Value;
 use std::env;
+use std::fs;
 
 #[allow(dead_code)]
 fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_json::Value, usize) {
@@ -112,6 +114,19 @@ fn main() {
             let (decoded_value, new_index) = decode_bencoded_value(byte, index);
             println!("{}", decoded_value);
             index = new_index; // pomeramo index na sledeći element
+        }
+    } else if command == "info" {
+        let mut index = 0;
+        let mut a: Value;
+        let mut b: usize;
+        let target_torrent = &args[2];
+        let byte_read = fs::read(target_torrent).expect("Coudn't read the file");
+
+        while index < byte_read.len() {
+            (a, b) = decode_bencoded_value(&byte_read, index);
+            index = b;
+
+            println!("Tracker URL: {}\nLength: {}", a["announce"], a["info"]["length"]);
         }
     } else {
         println!("unknown command: {}", args[1])
