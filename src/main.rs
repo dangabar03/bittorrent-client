@@ -1,77 +1,99 @@
 use std::env;
-// Available if you need it!
-// use serde_bencode
 
 #[allow(dead_code)]
-fn decode_bencoded_value(encoded_value: &str) -> serde_json::Value {
-    // If encoded_value starts with a digit, it's a number
-    let (decoded_value, _rest) = handle_decoding(&encoded_value);
-    decoded_value
-}
-
-fn handle_decoding(encoded_value: &str) -> (serde_json::Value, &str) {
-    if encoded_value.chars().next().unwrap().is_ascii_digit() {
-        // Example: "5:hello" -> "hello"
-        let colon_index = encoded_value.find(':').unwrap();
-        let number_string = &encoded_value[..colon_index];
-        let number = number_string.parse::<usize>().unwrap();
-        let string = &encoded_value[colon_index + 1..colon_index + 1 + number];
-        (
-            serde_json::Value::String(string.to_string()),
-            &encoded_value[colon_index + 1 + number..encoded_value.len()],
-        )
-    } else if encoded_value.starts_with('i') {
-        let position = encoded_value.find('e').unwrap();
-        let str_number = &encoded_value[1..position];
-        let converted_number: i64 = str_number.parse().expect("Not valid number");
-        (
-            serde_json::Value::Number(converted_number.into()),
-            &encoded_value[position + 1..encoded_value.len()],
-        )
-    } else if encoded_value.starts_with('d') {
-        handle_dicts(&encoded_value[1..])
-    } else if encoded_value.starts_with('l') {
-        handle_lists(&encoded_value[1..])
-    } else {
-        panic!("Unhandled encoded value: {}", encoded_value)
+fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_json::Value, usize) {
+    match encoded_value[current_index] {
+        b'0'..=b'9' => {
+            let (index, str) = handle_strings(encoded_value, current_index);
+            (serde_json::Value::String(str), index)
+        }
+        b'i' => {
+            let (index, num) = handle_ints(encoded_value, current_index);
+            (serde_json::Value::from(num), index)
+        }
+        b'l' => {
+            let (index, list) = handle_lists(encoded_value, current_index);
+            (list, index)
+        }
+        b'd' => {
+            let (index, dict) = handle_dicts(encoded_value, current_index);
+            (dict, index)
+        }
+        _ => panic!("Unknown bencode character at line {}", current_index + 1),
     }
 }
 
-fn handle_dicts(dict: &str) -> (serde_json::Value, &str) {
-    let mut d = dict;
-    let mut map = serde_json::Map::new();
-    while !d.is_empty() {
-        if d.starts_with('e') {
-            return (serde_json::Value::Object(map), &d[1..]);
-        }
-        let (key_value, after_key) = handle_decoding(d);
+fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
+    let mut number: Vec<u8> = Vec::new();
+    while b'0' <= encoded_value[index] && encoded_value[index] <= b'9' {
+        number.push(encoded_value[index]);
+        index += 1;
+    }
+
+    if encoded_value[index] != b':' {
+        panic!("Expected : after finding length of string")
+    }
+    index += 1;
+
+    let to_string = std::str::from_utf8(&number).unwrap();
+    let num: usize = to_string.parse().unwrap();
+
+    let start = index;
+    let end = start + num;
+    let val = &encoded_value[start..end];
+
+    let final_str = String::from_utf8_lossy(val).to_string();
+
+    (end, final_str)
+}
+fn handle_ints(encoded_value: &[u8], mut index: usize) -> (usize, i64) {
+    index += 1;
+    let mut number: Vec<u8> = Vec::new();
+
+    while encoded_value[index] != b'e' {
+        number.push(encoded_value[index]);
+        index += 1;
+    }
+
+    let str_value = str::from_utf8(&number).unwrap();
+    let value: i64 = str_value.parse().unwrap();
+    index += 1;
+
+    (index, value)
+}
+fn handle_lists(list: &[u8], mut index: usize) -> (usize, serde_json::Value) {
+    index += 1;
+    let mut v = Vec::new();
+    while list[index] != b'e' {
+        let (value, new_start) = decode_bencoded_value(list, index);
+        v.push(value);
+        index = new_start;
+    }
+
+    index += 1;
+
+    (index, serde_json::Value::Array(v))
+}
+fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
+    index += 1;
+
+    let mut v = serde_json::Map::new();
+    while dict[index] != b'e' {
+        let (key_value, c_index) = decode_bencoded_value(dict, index);
+        index = c_index;
 
         let key = match key_value {
             serde_json::Value::String(s) => s,
-            _ => panic!("This is not a string type of key.")
+            _ => panic!("Key is not a string!"),
         };
 
-        let (value, after_val) = handle_decoding(after_key);
+        let (value, new_index) = decode_bencoded_value(dict, index);
+        index = new_index;
 
-        map.insert(key, value);
-        d = after_val;
+        v.insert(key, value);
     }
-    (serde_json::Value::Object(map), &d[1..])
-}
-
-fn handle_lists(list: &str) -> (serde_json::Value, &str) {
-    let mut l = list;
-    let mut vec: Vec<serde_json::Value> = Vec::new();
-    while !l.is_empty() {
-        if l.starts_with('e') {
-            return (serde_json::Value::Array(vec), &l[1..]);
-        }
-        let (a, b) = handle_decoding(&l);
-        vec.push(a);
-        l = b;
-    }
-
-    (serde_json::Value::Array(vec), &l)
+    index += 1;
+    (index, serde_json::Value::Object(v))
 }
 
 // Usage: your_program.sh decode "<encoded_value>"
@@ -80,13 +102,17 @@ fn main() {
     let command = &args[1];
 
     if command == "decode" {
-        // You can use print statements as follows for debugging, they'll be visible when running tests.
         eprintln!("Logs from your program will appear here!");
 
-        // TODO: Uncomment the code below to pass the first stage
         let encoded_value = &args[2];
-        let decoded_value = decode_bencoded_value(encoded_value);
-        println!("{}", decoded_value.to_string());
+        let byte = encoded_value.as_bytes();
+        let mut index = 0;
+
+        while index < byte.len() {
+            let (decoded_value, new_index) = decode_bencoded_value(byte, index);
+            println!("{}", decoded_value);
+            index = new_index; // pomeramo index na sledeći element
+        }
     } else {
         println!("unknown command: {}", args[1])
     }
