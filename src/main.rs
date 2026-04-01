@@ -126,7 +126,7 @@ fn main() {
             (a, b) = decode_bencoded_value(&byte_read, index);
             index = b;
 
-            println!("Tracker URL: {}\nLength: {}", a["announce"], a["info"]["length"]);
+            println!("Tracker URL: {}\nLength: {}", a["announce"].as_str().unwrap(), a["info"]["length"]);
         }
     } else {
         println!("unknown command: {}", args[1])
