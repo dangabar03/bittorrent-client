@@ -1,6 +1,9 @@
-use serde_json::Value;
 use std::env;
 use std::fs;
+use sha1::Digest;
+
+static mut START_OF_INFO: usize = 0;
+static mut END_OF_INFO: usize = 0;
 
 #[allow(dead_code)]
 fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_json::Value, usize) {
@@ -24,7 +27,6 @@ fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_j
         _ => panic!("Unknown bencode character at line {}", current_index + 1),
     }
 }
-
 fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
     let mut number: Vec<u8> = Vec::new();
     while b'0' <= encoded_value[index] && encoded_value[index] <= b'9' {
@@ -89,11 +91,19 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
             _ => panic!("Key is not a string!"),
         };
 
+        if key == "info" {
+            unsafe { START_OF_INFO = index }
+        }
+
         let (value, new_index) = decode_bencoded_value(dict, index);
+        if key == "info" {
+            unsafe { END_OF_INFO = new_index }
+        }
         index = new_index;
 
         v.insert(key, value);
     }
+
     index += 1;
     (index, serde_json::Value::Object(v))
 }
@@ -104,6 +114,8 @@ fn main() {
     let command = &args[1];
 
     if command == "decode" {
+        // let s = "d69f91e6b2ae4c542468d1073a71d4ea13879a7f";
+        // println!("{}", s.len());
         eprintln!("Logs from your program will appear here!");
 
         let encoded_value = &args[2];
@@ -113,21 +125,28 @@ fn main() {
         while index < byte.len() {
             let (decoded_value, new_index) = decode_bencoded_value(byte, index);
             println!("{}", decoded_value);
-            index = new_index; // pomeramo index na sledeći element
+            index = new_index;
         }
     } else if command == "info" {
         let mut index = 0;
-        let mut a: Value;
+        let mut a: serde_json::Value;
         let mut b: usize;
         let target_torrent = &args[2];
-        let byte_read = fs::read(target_torrent).expect("Coudn't read the file");
+        let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
 
         while index < byte_read.len() {
             (a, b) = decode_bencoded_value(&byte_read, index);
             index = b;
-
-            println!("Tracker URL: {}\nLength: {}", a["announce"].as_str().unwrap(), a["info"]["length"]);
+            println!(
+                "Tracker URL: {}\nLength: {}",
+                a["announce"].as_str().unwrap(),
+                a["info"]["length"]
+            );
         }
+        let slice_for_hash = &byte_read[unsafe{START_OF_INFO}..unsafe{END_OF_INFO}];
+        let hash = sha1::Sha1::digest(slice_for_hash);
+        let hex = hex::encode(hash);
+        println!("Info Hash: {}", hex.as_str());
     } else {
         println!("unknown command: {}", args[1])
     }

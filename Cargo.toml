@@ -19,4 +19,5 @@ serde_urlencoded = "0.7.1"                                         # for url enc
 sha1 = "0.10.1"                                                    # hashing
 tempfile = "3"                                                     # creating temporary directories
 thiserror = "1.0.38"                                               # error handling
-tokio = { version = "1.23.0", features = ["full"] }                # async http requests
+tokio = { version = "1.23.0", features = ["full"] }
+hex-literal = "1.1.0"                # async http requests
