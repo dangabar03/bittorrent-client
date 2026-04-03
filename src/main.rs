@@ -4,6 +4,8 @@ use sha1::Digest;
 
 static mut START_OF_INFO: usize = 0;
 static mut END_OF_INFO: usize = 0;
+static mut START_OF_PIECES: usize = 0;
+static mut END_OF_PIECES: usize = 0;
 
 #[allow(dead_code)]
 fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_json::Value, usize) {
@@ -47,6 +49,7 @@ fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
     let val = &encoded_value[start..end];
 
     let final_str = String::from_utf8_lossy(val).to_string();
+
 
     (end, final_str)
 }
@@ -95,9 +98,16 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
             unsafe { START_OF_INFO = index }
         }
 
+        if key == "pieces" {
+            unsafe {START_OF_PIECES = index}
+        }
+
         let (value, new_index) = decode_bencoded_value(dict, index);
         if key == "info" {
             unsafe { END_OF_INFO = new_index }
+        }
+        if key == "pieces" {
+            unsafe {END_OF_PIECES = new_index}
         }
         index = new_index;
 
@@ -136,17 +146,26 @@ fn main() {
 
         while index < byte_read.len() {
             (a, b) = decode_bencoded_value(&byte_read, index);
+            println!("{a}");
             index = b;
             println!(
                 "Tracker URL: {}\nLength: {}",
                 a["announce"].as_str().unwrap(),
                 a["info"]["length"]
             );
+            let slice_for_hash = &byte_read[unsafe{START_OF_INFO}..unsafe{END_OF_INFO}];
+            let hash = sha1::Sha1::digest(slice_for_hash);
+            let hex = hex::encode(hash);
+            println!("Info Hash: {}", hex.as_str());
+
+            println!("Piece Length: {}", a["info"]["piece length"]);
+            let x = &byte_read[unsafe{START_OF_PIECES}..unsafe{END_OF_PIECES}];
+
+            let n = sha1::Sha1::digest(x);
+            let hex2 = hex::encode(n);
+            println!("Piece hashes: {}", hex2.as_str());
         }
-        let slice_for_hash = &byte_read[unsafe{START_OF_INFO}..unsafe{END_OF_INFO}];
-        let hash = sha1::Sha1::digest(slice_for_hash);
-        let hex = hex::encode(hash);
-        println!("Info Hash: {}", hex.as_str());
+
     } else {
         println!("unknown command: {}", args[1])
     }
