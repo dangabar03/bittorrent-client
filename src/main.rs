@@ -162,8 +162,8 @@ fn main() {
             let x = &byte_read[unsafe{START_OF_PIECES}..unsafe{END_OF_PIECES}];
 
             let n = sha1::Sha1::digest(x);
-            let hex2 = hex::encode(n);
-            println!("Piece hashes: {}", hex2.as_str());
+            // let hex2 = hex::encode(n);
+            println!("Piece hashes: {:?}", n);
         }
 
     } else {
