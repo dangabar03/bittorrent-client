@@ -1,6 +1,10 @@
+mod peers;
+
+use crate::peers::*;
+use sha1::Digest;
 use std::env;
 use std::fs;
-use sha1::Digest;
+use percent_encoding::{percent_encode, NON_ALPHANUMERIC};
 
 static mut START_OF_INFO: usize = 0;
 static mut END_OF_INFO: usize = 0;
@@ -50,7 +54,6 @@ fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
 
     let final_str = String::from_utf8_lossy(val).to_string();
 
-
     (end, final_str)
 }
 fn handle_ints(encoded_value: &[u8], mut index: usize) -> (usize, i64) {
@@ -99,7 +102,7 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
         }
 
         if key == "pieces" {
-            unsafe {START_OF_PIECES = index}
+            unsafe { START_OF_PIECES = index }
         }
 
         let (value, new_index) = decode_bencoded_value(dict, index);
@@ -107,7 +110,7 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
             unsafe { END_OF_INFO = new_index }
         }
         if key == "pieces" {
-            unsafe {END_OF_PIECES = new_index}
+            unsafe { END_OF_PIECES = new_index }
         }
         index = new_index;
 
@@ -119,13 +122,16 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
 }
 
 // Usage: your_program.sh decode "<encoded_value>"
-fn main() {
+#[tokio::main]
+async fn main() {
     let args: Vec<String> = env::args().collect();
     let command = &args[1];
+    let mut index = 0;
+    let target_torrent = &args[2];
+    let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
+    let (a, b) = decode_bencoded_value(&byte_read, index);
 
     if command == "decode" {
-        // let s = "d69f91e6b2ae4c542468d1073a71d4ea13879a7f";
-        // println!("{}", s.len());
         eprintln!("Logs from your program will appear here!");
 
         let encoded_value = &args[2];
@@ -138,33 +144,30 @@ fn main() {
             index = new_index;
         }
     } else if command == "info" {
-        let mut index = 0;
-        let mut a: serde_json::Value;
-        let mut b: usize;
-        let target_torrent = &args[2];
-        let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
-
         while index < byte_read.len() {
-            (a, b) = decode_bencoded_value(&byte_read, index);
-            println!("{a}");
             index = b;
             println!(
                 "Tracker URL: {}\nLength: {}",
                 a["announce"].as_str().unwrap(),
                 a["info"]["length"]
             );
-            let slice_for_hash = &byte_read[unsafe{START_OF_INFO}..unsafe{END_OF_INFO}];
+            let slice_for_hash = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
             let hash = sha1::Sha1::digest(slice_for_hash);
             let hex = hex::encode(hash);
             println!("Info Hash: {}", hex.as_str());
 
             println!("Piece Length: {}", a["info"]["piece length"]);
-            let x = &byte_read[unsafe{START_OF_PIECES}..unsafe{END_OF_PIECES}];
+            let pieces = &byte_read[unsafe { START_OF_PIECES }..unsafe { END_OF_PIECES }];
 
-            let hex2 = hex::encode(x);
+            let hex2 = hex::encode(pieces);
             println!("Piece hashes: {}", hex2.as_str());
         }
-
+    } else if command == "peers" {
+        let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
+        let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
+        let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
+        let _get_url_response = handle_peers
+            (a["announce"].as_str().unwrap(), encoded, a["info"]["length"].as_i64().unwrap()).await.unwrap();
     } else {
         println!("unknown command: {}", args[1])
     }
