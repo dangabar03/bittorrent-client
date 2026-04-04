@@ -11,8 +11,6 @@ pub async fn handle_peers(link_tracker: &str, info_hash: String, total_length: i
     );
 
     url.set_query(Some(&query));
-    let n = url.clone();
-    println!("{n}");
 
     let res = reqwest::get(url).await?;
 

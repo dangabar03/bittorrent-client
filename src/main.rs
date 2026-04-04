@@ -146,9 +146,10 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
         if key == "pieces" {
             unsafe { END_OF_PIECES = new_index }
         }
-        index = new_index;
+
 
         v.insert(key, value);
+        index = new_index;
     }
 
     index += 1;
