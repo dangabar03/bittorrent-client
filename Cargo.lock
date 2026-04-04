@@ -103,6 +103,7 @@ name = "codecrafters-bittorrent"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "form_urlencoded",
  "hex",
  "hyper",
  "hyper-tls",

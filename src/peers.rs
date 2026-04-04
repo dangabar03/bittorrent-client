@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result};
 use url;
 use crate::decode_bencoded_value;
 
@@ -12,8 +12,8 @@ pub async fn handle_peers(link_tracker: &str, info_hash: String, total_length: i
     url.set_query(Some(&query));
 
     let res = reqwest::get(url).await?;
-
     let body_arr = res.bytes().await?;
+
     let (x, _y) = decode_bencoded_value(&body_arr, 0);
 
     let peers_bytes: &[u8] = match &x["peers"] {
@@ -27,7 +27,5 @@ pub async fn handle_peers(link_tracker: &str, info_hash: String, total_length: i
 
         println!("{}.{}.{}.{}:{}", ip[0], ip[1], ip[2], ip[3], port);
     }
-
-
     Ok(())
 }
