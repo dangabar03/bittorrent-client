@@ -4,6 +4,7 @@ use crate::peers::*;
 use sha1::Digest;
 use std::env;
 use std::fs;
+use std::path::Path;
 use percent_encoding::{percent_encode, NON_ALPHANUMERIC};
 
 static mut START_OF_INFO: usize = 0;
@@ -162,7 +163,17 @@ async fn main() {
     let command = &args[1];
     let mut index = 0;
     let target_torrent = &args[2];
-    let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
+    let file_exists = Path::new(target_torrent).exists();
+
+    if !file_exists {
+        println!("Fajl ne postoji!");
+        return;
+    }
+
+    // Ako fajl postoji, čitaj ga
+    let byte_read = fs::read(target_torrent).expect("Ne mogu da pročitam fajl");
+    println!("Fajl je uspešno pročitan, dužina: {}", byte_read.len());
+    // let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
     let (a, b) = decode_bencoded_value(&byte_read, index);
 
     if command == "decode" {
