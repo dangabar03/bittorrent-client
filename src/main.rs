@@ -118,43 +118,76 @@ fn handle_lists(list: &[u8], mut index: usize) -> (usize, serde_json::Value) {
 
     (index, serde_json::Value::Array(v))
 }
+
 fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
-    index += 1;
+    index += 1; // preskoči 'd'
 
     let mut v = serde_json::Map::new();
     while dict[index] != b'e' {
-        let (key_value, c_index) = decode_bencoded_value(dict, index);
-        index = c_index;
-
+        // prvo čitamo key
+        let (key_value, key_index) = decode_bencoded_value(dict, index); // CHANGED: promenjeno ime iz c_index u key_index
         let key = match key_value {
             serde_json::Value::String(s) => s,
             _ => panic!("Key is not a string!"),
         };
 
-        if key == "info" {
-            unsafe { START_OF_INFO = index }
-        }
+        // value počinje odmah nakon key, tj. key_index
+        let (value, value_index) = decode_bencoded_value(dict, key_index); // CHANGED: prosleđujemo key_index, a ne index
 
-        if key == "pieces" {
-            unsafe { START_OF_PIECES = index }
-        }
-
-        let (value, new_index) = decode_bencoded_value(dict, index);
+        // beležimo info/pieces indekse ako treba
         if key == "info" {
-            unsafe { END_OF_INFO = new_index }
+            unsafe { START_OF_INFO = key_index; END_OF_INFO = value_index; } // CHANGED: objedinjeno
         }
         if key == "pieces" {
-            unsafe { END_OF_PIECES = new_index }
+            unsafe { START_OF_PIECES = key_index; END_OF_PIECES = value_index; } // CHANGED: objedinjeno
         }
 
-
+        // ubaci u dict
         v.insert(key, value);
-        index = new_index;
+
+        // tek sada pomeramo index na kraj value
+        index = value_index; // CHANGED: pomeramo index tek posle value
     }
 
-    index += 1;
+    index += 1; // preskoči 'e'
     (index, serde_json::Value::Object(v))
 }
+// fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
+//     index += 1;
+//
+//     let mut v = serde_json::Map::new();
+//     while dict[index] != b'e' {
+//         let (key_value, c_index) = decode_bencoded_value(dict, index);
+//         index = c_index;
+//
+//         let key = match key_value {
+//             serde_json::Value::String(s) => s,
+//             _ => panic!("Key is not a string!"),
+//         };
+//
+//         if key == "info" {
+//             unsafe { START_OF_INFO = index }
+//         }
+//
+//         if key == "pieces" {
+//             unsafe { START_OF_PIECES = index }
+//         }
+//
+//         let (value, new_index) = decode_bencoded_value(dict, index);
+//         if key == "info" {
+//             unsafe { END_OF_INFO = new_index }
+//         }
+//         if key == "pieces" {
+//             unsafe { END_OF_PIECES = new_index }
+//         }
+//         index = new_index;
+//
+//         v.insert(key, value);
+//     }
+//
+//     index += 1;
+//     (index, serde_json::Value::Object(v))
+// }
 
 // Usage: your_program.sh decode "<encoded_value>"
 #[tokio::main]
