@@ -160,20 +160,17 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = env::args().collect();
-    let command = &args[1];
+    let command = &args[1];//decode, info, peers
     let mut index = 0;
     let target_torrent = &args[2];
-    let file_exists = Path::new(target_torrent).exists();
-
-    if !file_exists {
-        println!("Fajl ne postoji!");
-        return;
-    }
-
-    // Ako fajl postoji, čitaj ga
-    let byte_read = fs::read(target_torrent).expect("Ne mogu da pročitam fajl");
-    println!("Fajl je uspešno pročitan, dužina: {}", byte_read.len());
-    // let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
+    let byte_read = if Path::new(target_torrent).exists() {
+        // Ako fajl postoji, pročitaj fajl
+        fs::read(target_torrent).expect("Couldn't read the file")
+    } else {
+        // Ako fajl ne postoji, tretiraj argument kao literal bencode
+        target_torrent.as_bytes().to_vec()
+    };
+    // let byte_read = fs::read(target_torrent).expect("Couldn't read the file");//file name or "bencode"
     let (a, b) = decode_bencoded_value(&byte_read, index);
 
     if command == "decode" {
