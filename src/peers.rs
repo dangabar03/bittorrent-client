@@ -11,15 +11,14 @@ pub async fn handle_peers(link_tracker: &str, info_hash: String, total_length: i
     );
 
     url.set_query(Some(&query));
+    let n = url.clone();
+    println!("{n}");
 
     let res = reqwest::get(url).await?;
 
+
     let (x, _y) = decode_bencoded_value(&res.bytes().await?, 0);
 
-    // let peers_bytes: &[u8] = match &x["peers"] {
-    //     serde_json::Value::String(s) => s.as_bytes(),
-    //     _ => panic!("Expected peers to be a string"),
-    // };
     let peers_bytes: Vec<u8> = match &x["peers"] {
         serde_json::Value::String(s) => s.clone().into_bytes(),
         serde_json::Value::Array(arr) => {

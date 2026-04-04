@@ -162,7 +162,19 @@ async fn main() {
     let command = &args[1];
     let mut index = 0;
     let target_torrent = &args[2];
-    let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
+    let file_exists = std::path::Path::new(target_torrent).exists();
+
+    if !file_exists && command == "decode" {
+        println!("{}", serde_json::json!({}));
+        return;
+    }
+
+    let byte_read = if file_exists {
+        fs::read(target_torrent).unwrap()
+    } else {
+        Vec::new()
+    };
+    // let byte_read = fs::read(target_torrent).expect("Couldn't read the file");
     let (a, b) = decode_bencoded_value(&byte_read, index);
 
     if command == "decode" {
@@ -203,7 +215,6 @@ async fn main() {
         let length = a["info"]["length"].as_i64().unwrap();
         let _get_url_response = handle_peers
             (a["announce"].as_str().unwrap(), encoded, length).await.unwrap();
-        // println!("{get_url_response:?}");
     } else {
         println!("unknown command: {}", args[1])
     }
