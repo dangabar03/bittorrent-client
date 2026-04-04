@@ -10,7 +10,7 @@ pub async fn handle_peers(link_tracker: &str, info_hash: String, total_length: i
         total_length
     );
 
-    // url.set_query(Some(&query));
+    url.set_query(Some(&query));
     // let x = url.clone();
     // println!("{x}");
 
