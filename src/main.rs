@@ -167,9 +167,9 @@ async fn main() {
         let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
         let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
         let length = a["info"]["length"].as_i64().unwrap();
-        let get_url_response = handle_peers
+        let _get_url_response = handle_peers
             (a["announce"].as_str().unwrap(), encoded, length).await.unwrap();
-        println!("{get_url_response:?}");
+        // println!("{get_url_response:?}");
     } else {
         println!("unknown command: {}", args[1])
     }
