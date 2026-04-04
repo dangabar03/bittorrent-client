@@ -15,9 +15,23 @@ static mut END_OF_PIECES: usize = 0;
 fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_json::Value, usize) {
     match encoded_value[current_index] {
         b'0'..=b'9' => {
-            let (index, str) = handle_strings(encoded_value, current_index);
-            (serde_json::Value::String(str), index)
+            let (index, bytes) = handle_strings(encoded_value, current_index);
+
+            let value = match String::from_utf8(bytes.clone()) {
+                Ok(s) => serde_json::Value::String(s),
+                Err(_) => {
+                    serde_json::Value::Array(
+                        bytes.into_iter().map(|b| serde_json::Value::from(b)).collect()
+                    )
+                }
+            };
+
+            (value, index)
         }
+        // b'0'..=b'9' => {
+        //     let (index, str) = handle_strings(encoded_value, current_index);
+        //     (serde_json::Value::String(str), index)
+        // }
         b'i' => {
             let (index, num) = handle_ints(encoded_value, current_index);
             (serde_json::Value::from(num), index)
@@ -33,7 +47,31 @@ fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_j
         _ => panic!("Unknown bencode character at line {}", current_index + 1),
     }
 }
-fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
+// fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
+//     let mut number: Vec<u8> = Vec::new();
+//     while b'0' <= encoded_value[index] && encoded_value[index] <= b'9' {
+//         number.push(encoded_value[index]);
+//         index += 1;
+//     }
+//
+//     if encoded_value[index] != b':' {
+//         panic!("Expected : after finding length of string")
+//     }
+//     index += 1;
+//
+//     let to_string = std::str::from_utf8(&number).unwrap();
+//     let num: usize = to_string.parse().unwrap();
+//
+//     let start = index;
+//     let end = start + num;
+//     let val = &encoded_value[start..end];
+//
+//     let final_str = String::from_utf8_lossy(val).to_string();
+//
+//     (end, final_str)
+// }
+
+fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, Vec<u8>) {
     let mut number: Vec<u8> = Vec::new();
     while b'0' <= encoded_value[index] && encoded_value[index] <= b'9' {
         number.push(encoded_value[index]);
@@ -45,16 +83,12 @@ fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
     }
     index += 1;
 
-    let to_string = std::str::from_utf8(&number).unwrap();
-    let num: usize = to_string.parse().unwrap();
+    let num: usize = std::str::from_utf8(&number).unwrap().parse().unwrap();
 
     let start = index;
     let end = start + num;
-    let val = &encoded_value[start..end];
 
-    let final_str = String::from_utf8_lossy(val).to_string();
-
-    (end, final_str)
+    (end, encoded_value[start..end].to_vec())
 }
 fn handle_ints(encoded_value: &[u8], mut index: usize) -> (usize, i64) {
     index += 1;
