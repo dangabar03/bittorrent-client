@@ -166,8 +166,10 @@ async fn main() {
         let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
         let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
         let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
-        let _get_url_response = handle_peers
-            (a["announce"].as_str().unwrap(), encoded, a["info"]["length"].as_i64().unwrap()).await.unwrap();
+        let length = a["info"]["length"].as_i64().unwrap();
+        let get_url_response = handle_peers
+            (a["announce"].as_str().unwrap(), encoded, length).await.unwrap();
+        println!("{get_url_response:?}");
     } else {
         println!("unknown command: {}", args[1])
     }
