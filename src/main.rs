@@ -1,11 +1,11 @@
 mod peers;
 
 use crate::peers::*;
+use percent_encoding::{NON_ALPHANUMERIC, percent_encode};
 use sha1::Digest;
 use std::env;
 use std::fs;
 use std::path::Path;
-use percent_encoding::{percent_encode, NON_ALPHANUMERIC};
 
 static mut START_OF_INFO: usize = 0;
 static mut END_OF_INFO: usize = 0;
@@ -20,19 +20,16 @@ fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_j
 
             let value = match String::from_utf8(bytes.clone()) {
                 Ok(s) => serde_json::Value::String(s),
-                Err(_) => {
-                    serde_json::Value::Array(
-                        bytes.into_iter().map(|b| serde_json::Value::from(b)).collect()
-                    )
-                }
+                Err(_) => serde_json::Value::Array(
+                    bytes
+                        .into_iter()
+                        .map(|b| serde_json::Value::from(b))
+                        .collect(),
+                ),
             };
 
             (value, index)
         }
-        // b'0'..=b'9' => {
-        //     let (index, str) = handle_strings(encoded_value, current_index);
-        //     (serde_json::Value::String(str), index)
-        // }
         b'i' => {
             let (index, num) = handle_ints(encoded_value, current_index);
             (serde_json::Value::from(num), index)
@@ -48,29 +45,6 @@ fn decode_bencoded_value(encoded_value: &[u8], current_index: usize) -> (serde_j
         _ => panic!("Unknown bencode character at line {}", current_index + 1),
     }
 }
-// fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, String) {
-//     let mut number: Vec<u8> = Vec::new();
-//     while b'0' <= encoded_value[index] && encoded_value[index] <= b'9' {
-//         number.push(encoded_value[index]);
-//         index += 1;
-//     }
-//
-//     if encoded_value[index] != b':' {
-//         panic!("Expected : after finding length of string")
-//     }
-//     index += 1;
-//
-//     let to_string = std::str::from_utf8(&number).unwrap();
-//     let num: usize = to_string.parse().unwrap();
-//
-//     let start = index;
-//     let end = start + num;
-//     let val = &encoded_value[start..end];
-//
-//     let final_str = String::from_utf8_lossy(val).to_string();
-//
-//     (end, final_str)
-// }
 
 fn handle_strings(encoded_value: &[u8], mut index: usize) -> (usize, Vec<u8>) {
     let mut number: Vec<u8> = Vec::new();
@@ -160,18 +134,23 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = env::args().collect();
-    let command = &args[1];//decode, info, peers
+    let command = &args[1]; //decode, info, peers
     let mut index = 0;
     let target_torrent = &args[2];
+    let get_url_response: Vec<(u8, u8, u8, u8, u16)>;
+
     let byte_read = if Path::new(target_torrent).exists() {
         // Ako fajl postoji, pročitaj fajl
         fs::read(target_torrent).expect("Couldn't read the file")
     } else {
-        // Ako fajl ne postoji, tretiraj argument kao literal bencode
+        // Ako fajl ne postoji, posmatraj argument kao bencode
         target_torrent.as_bytes().to_vec()
     };
-    // let byte_read = fs::read(target_torrent).expect("Couldn't read the file");//file name or "bencode"
+
     let (a, b) = decode_bencoded_value(&byte_read, index);
+    let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
+    let peer_id = b"-VV0001-123456789012";
+    let peer_id_str = "-VV0001-123456789012".to_string();
 
     if command == "decode" {
         eprintln!("Logs from your program will appear here!");
@@ -205,12 +184,38 @@ async fn main() {
             println!("Piece hashes: {}", hex2.as_str());
         }
     } else if command == "peers" {
-        let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
         let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
         let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
         let length = a["info"]["length"].as_i64().unwrap();
-        let _get_url_response = handle_peers
-            (a["announce"].as_str().unwrap(), encoded, length).await.unwrap();
+        get_url_response = handle_peers(
+            a["announce"].as_str().unwrap(),
+            encoded,
+            length,
+            peer_id_str,
+        )
+        .await
+        .unwrap();
+        for (a, b, c, d, port) in &get_url_response {
+            println!("{}.{}.{}.{}:{}", a, b, c, d, port);
+        }
+    } else if command == "handshake" {
+        let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
+        let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
+        let length = a["info"]["length"].as_i64().unwrap();
+        get_url_response = handle_peers(
+            a["announce"].as_str().unwrap(),
+            encoded,
+            length,
+            peer_id_str,
+        )
+        .await
+        .unwrap();
+        let tcp = handle_peer_tcp(get_url_response, &sha1_info_hash, peer_id)
+            .await
+            .unwrap();
+
+        println!("Peer ID: {}", tcp.iter().map(|b| format!("{:02x}", b)).collect::<String>());
+
     } else {
         println!("unknown command: {}", args[1])
     }
