@@ -216,7 +216,16 @@ async fn main() {
         let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
         let info_hash = sha1::Sha1::digest(hash_info_byte);
 
-        let piece_length = torrent_info["info"]["piece length"].as_u64().unwrap() as u32;
+        let total_length = torrent_info["info"]["length"].as_u64().unwrap() as u32;
+        let piece_length_standard = torrent_info["info"]["piece length"].as_u64().unwrap() as u32;
+        let num_pieces = (total_length + piece_length_standard - 1) / piece_length_standard;
+
+        let piece_length = if piece_index == num_pieces - 1 {
+            total_length - piece_index * piece_length_standard
+        } else {
+            piece_length_standard
+        };
+
         let tracker_url = torrent_info["announce"].as_str().unwrap();
         let peer_id = b"-VV0001-123456789012";
 
