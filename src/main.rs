@@ -1,5 +1,4 @@
 mod peers;
-
 use crate::peers::*;
 use percent_encoding::{NON_ALPHANUMERIC, percent_encode};
 use sha1::Digest;
@@ -164,7 +163,8 @@ async fn main() {
             println!("{}", decoded_value);
             index = new_index;
         }
-    } else if command == "info" {
+    }
+    else if command == "info" {
         while index < byte_read.len() {
             index = b;
             println!(
@@ -183,7 +183,8 @@ async fn main() {
             let hex2 = hex::encode(pieces);
             println!("Piece hashes: {}", hex2.as_str());
         }
-    } else if command == "peers" {
+    }
+    else if command == "peers" {
         let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
         let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
         let length = a["info"]["length"].as_i64().unwrap();
@@ -198,7 +199,8 @@ async fn main() {
         for (a, b, c, d, port) in &get_url_response {
             println!("{}.{}.{}.{}:{}", a, b, c, d, port);
         }
-    } else if command == "handshake" {
+    }
+    else if command == "handshake" {
         let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
         let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
         let length = a["info"]["length"].as_i64().unwrap();
@@ -210,13 +212,13 @@ async fn main() {
         )
         .await
         .unwrap();
-        let tcp = handle_peer_tcp(get_url_response, &sha1_info_hash, peer_id)
+        let _tcp_response = handle_peer_tcp(get_url_response, &sha1_info_hash, peer_id)
             .await
             .unwrap();
 
-        println!("Peer ID: {}", tcp.iter().map(|b| format!("{:02x}", b)).collect::<String>());
-
-    } else {
+        //println!("Peer ID: {}", tcp_response.iter().map(|b| format!("{:02x}", b)).collect::<String>());
+    }
+    else {
         println!("unknown command: {}", args[1])
     }
 }
