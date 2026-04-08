@@ -149,9 +149,11 @@ pub async fn handle_peer_tcp(
                 println!("Unchoke - peer nam dozvoljava da šaljemo requeste");
                 choked = false;
                 let remaining = piece_length - current_begin;
-                let request_length = remaining.min(block_size);
-                let request = build_request(piece_index, current_begin, request_length);
-                stream.write_all(&request).await?;
+                if remaining > 0 {
+                    let request_length = remaining.min(block_size);
+                    let request = build_request(piece_index, current_begin, request_length);
+                    stream.write_all(&request).await?;
+                }
             }
 
             PeerMessages::Choke => {
