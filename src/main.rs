@@ -196,9 +196,10 @@ async fn main() {
             let tcp_response = peer_handshake(get_url_response, &sha1_info_hash, peer_id)
                 .await
                 .unwrap();
+            let peer_id_bytes = &tcp_response[48..68];
             println!(
                 "Peer ID: {}",
-                tcp_response
+                peer_id_bytes
                     .iter()
                     .map(|b| format!("{:02x}", b))
                     .collect::<String>()
