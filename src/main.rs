@@ -207,9 +207,9 @@ async fn main() {
     }
     else if command == "download_piece" {
         // args[2] = output_path, args[3] = torrent_path, args[4] = piece_index
-        let output_path = &args[2];
-        let torrent_path = &args[3];
-        let piece_index: u32 = args[4].parse().unwrap();
+        let output_path = &args[3];
+        let torrent_path = &args[4];
+        let piece_index: u32 = args[5].parse().unwrap();
 
         let byte_read = fs::read(torrent_path).expect("Couldn't read torrent file");
         let (torrent_info, _) = decode_bencoded_value(&byte_read, 0);
