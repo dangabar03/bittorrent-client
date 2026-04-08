@@ -143,6 +143,7 @@ async fn main() {
             println!("{}", decoded_value);
             index = new_index;
         }
+        return;
     }
     if command != "download_piece" {
         let target_torrent = &args[2];
