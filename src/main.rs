@@ -135,6 +135,15 @@ async fn main() {
     let get_url_response: Vec<(u8, u8, u8, u8, u16)>;
 
     // za komande koje nisu download_piece, target_torrent je args[2]
+    if command == "decode" {
+        let byte = args[2].as_bytes();
+        let mut index = 0;
+        while index < byte.len() {
+            let (decoded_value, new_index) = decode_bencoded_value(byte, index);
+            println!("{}", decoded_value);
+            index = new_index;
+        }
+    }
     if command != "download_piece" {
         let target_torrent = &args[2];
         let byte_read = fs::read(target_torrent).expect("Couldn't read the torrent file");
@@ -143,15 +152,7 @@ async fn main() {
         let peer_id = b"-VV0001-123456789012";
         let peer_id_str = "-VV0001-123456789012".to_string();
 
-        if command == "decode" {
-            let byte = target_torrent.as_bytes();
-            let mut index = 0;
-            while index < byte.len() {
-                let (decoded_value, new_index) = decode_bencoded_value(byte, index);
-                println!("{}", decoded_value);
-                index = new_index;
-            }
-        } else if command == "info" {
+        if command == "info" {
             println!(
                 "Tracker URL: {}\nLength: {}",
                 torrent_info["announce"].as_str().unwrap(),
