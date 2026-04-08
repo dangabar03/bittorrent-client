@@ -188,10 +188,6 @@ pub async fn handle_peer_tcp(
                     stream.write_all(&request).await?;
                 }
             }
-            PeerMessages::Unknown(id) => {
-                println!("Ignorisemo nepoznatu poruku ID: {}", id);
-                continue;
-            }
             _ => println!("Nije poslat bitfield, ne saljemo interested!"),
         }
     }
