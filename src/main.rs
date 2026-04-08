@@ -4,7 +4,6 @@ use percent_encoding::{NON_ALPHANUMERIC, percent_encode};
 use sha1::Digest;
 use std::env;
 use std::fs;
-use std::path::Path;
 
 static mut START_OF_INFO: usize = 0;
 static mut END_OF_INFO: usize = 0;
@@ -129,96 +128,115 @@ fn handle_dicts(dict: &[u8], mut index: usize) -> (usize, serde_json::Value) {
     (index, serde_json::Value::Object(v))
 }
 
-// Usage: your_program.sh decode "<encoded_value>"
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = env::args().collect();
-    let command = &args[1]; //decode, info, peers
-    let mut index = 0;
-    let target_torrent = &args[2];
+    let command = &args[1]; // decode, info, peers, handshake, download_piece
     let get_url_response: Vec<(u8, u8, u8, u8, u16)>;
 
-    let byte_read = if Path::new(target_torrent).exists() {
-        // Ako fajl postoji, pročitaj fajl
-        fs::read(target_torrent).expect("Couldn't read the file")
-    } else {
-        // Ako fajl ne postoji, posmatraj argument kao bencode
-        target_torrent.as_bytes().to_vec()
-    };
+    // za komande koje nisu download_piece, target_torrent je args[2]
+    if command != "download_piece" {
+        let target_torrent = &args[2];
+        let byte_read = fs::read(target_torrent).expect("Couldn't read the torrent file");
+        let (torrent_info, _) = decode_bencoded_value(&byte_read, 0);
+        let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
+        let peer_id = b"-VV0001-123456789012";
+        let peer_id_str = "-VV0001-123456789012".to_string();
 
-    let (a, b) = decode_bencoded_value(&byte_read, index);
-    let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
-    let peer_id = b"-VV0001-123456789012";
-    let peer_id_str = "-VV0001-123456789012".to_string();
-
-    if command == "decode" {
-        eprintln!("Logs from your program will appear here!");
-
-        let encoded_value = &args[2];
-        let byte = encoded_value.as_bytes();
-        let mut index = 0;
-
-        while index < byte.len() {
-            let (decoded_value, new_index) = decode_bencoded_value(byte, index);
-            println!("{}", decoded_value);
-            index = new_index;
-        }
-    }
-    else if command == "info" {
-        while index < byte_read.len() {
-            index = b;
+        if command == "decode" {
+            let byte = target_torrent.as_bytes();
+            let mut index = 0;
+            while index < byte.len() {
+                let (decoded_value, new_index) = decode_bencoded_value(byte, index);
+                println!("{}", decoded_value);
+                index = new_index;
+            }
+        } else if command == "info" {
             println!(
                 "Tracker URL: {}\nLength: {}",
-                a["announce"].as_str().unwrap(),
-                a["info"]["length"]
+                torrent_info["announce"].as_str().unwrap(),
+                torrent_info["info"]["length"]
             );
             let slice_for_hash = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
             let hash = sha1::Sha1::digest(slice_for_hash);
             let hex = hex::encode(hash);
             println!("Info Hash: {}", hex.as_str());
 
-            println!("Piece Length: {}", a["info"]["piece length"]);
+            println!("Piece Length: {}", torrent_info["info"]["piece length"]);
             let pieces = &byte_read[unsafe { START_OF_PIECES }..unsafe { END_OF_PIECES }];
-
             let hex2 = hex::encode(pieces);
             println!("Piece hashes: {}", hex2.as_str());
+        } else if command == "peers" {
+            let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
+            let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
+            let length = torrent_info["info"]["length"].as_i64().unwrap();
+            get_url_response = handle_peers(
+                torrent_info["announce"].as_str().unwrap(),
+                encoded,
+                length,
+                peer_id_str,
+            )
+                .await
+                .unwrap();
+            for (a, b, c, d, port) in &get_url_response {
+                println!("{}.{}.{}.{}:{}", a, b, c, d, port);
+            }
+        } else if command == "handshake" {
+            let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
+            let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
+            let length = torrent_info["info"]["length"].as_i64().unwrap();
+            get_url_response = handle_peers(
+                torrent_info["announce"].as_str().unwrap(),
+                encoded,
+                length,
+                peer_id_str,
+            )
+                .await
+                .unwrap();
+            let tcp_response = peer_handshake(get_url_response, &sha1_info_hash, peer_id)
+                .await
+                .unwrap();
+            println!(
+                "Peer ID: {}",
+                tcp_response
+                    .iter()
+                    .map(|b| format!("{:02x}", b))
+                    .collect::<String>()
+            );
         }
     }
-    else if command == "peers" {
-        let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
-        let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
-        let length = a["info"]["length"].as_i64().unwrap();
-        get_url_response = handle_peers(
-            a["announce"].as_str().unwrap(),
-            encoded,
-            length,
-            peer_id_str,
+    else if command == "download_piece" {
+        // args[2] = output_path, args[3] = torrent_path, args[4] = piece_index
+        let output_path = &args[2];
+        let torrent_path = &args[3];
+        let piece_index: u32 = args[4].parse().unwrap();
+
+        let byte_read = fs::read(torrent_path).expect("Couldn't read torrent file");
+        let (torrent_info, _) = decode_bencoded_value(&byte_read, 0);
+        let hash_info_byte = &byte_read[unsafe { START_OF_INFO }..unsafe { END_OF_INFO }];
+        let info_hash = sha1::Sha1::digest(hash_info_byte);
+
+        let piece_length = torrent_info["info"]["piece length"].as_u64().unwrap() as u32;
+        let tracker_url = torrent_info["announce"].as_str().unwrap();
+        let peer_id = b"-VV0001-123456789012";
+
+        let peers = handle_peers(
+            tracker_url,
+            percent_encode(&info_hash, NON_ALPHANUMERIC).to_string(),
+            torrent_info["info"]["length"].as_i64().unwrap(),
+            String::from_utf8(peer_id.to_vec()).unwrap(),
         )
-        .await
-        .unwrap();
-        for (a, b, c, d, port) in &get_url_response {
-            println!("{}.{}.{}.{}:{}", a, b, c, d, port);
-        }
-    }
-    else if command == "handshake" {
-        let sha1_info_hash = sha1::Sha1::digest(hash_info_byte);
-        let encoded = percent_encode(&sha1_info_hash, NON_ALPHANUMERIC).to_string();
-        let length = a["info"]["length"].as_i64().unwrap();
-        get_url_response = handle_peers(
-            a["announce"].as_str().unwrap(),
-            encoded,
-            length,
-            peer_id_str,
-        )
-        .await
-        .unwrap();
-        let _tcp_response = handle_peer_tcp(get_url_response, &sha1_info_hash, peer_id)
             .await
             .unwrap();
 
-        //println!("Peer ID: {}", tcp_response.iter().map(|b| format!("{:02x}", b)).collect::<String>());
-    }
-    else {
-        println!("unknown command: {}", args[1])
+        let downloaded_piece =
+            handle_peer_tcp(peers, &info_hash, peer_id, piece_index, piece_length)
+                .await
+                .unwrap();
+        fs::write(output_path, downloaded_piece).expect("Couldn't write downloaded piece");
+
+        println!("Piece {} downloaded to {}", piece_index, output_path);
+    } else {
+        println!("unknown command: {}", command)
     }
 }

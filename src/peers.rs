@@ -89,6 +89,8 @@ pub async fn handle_peer_tcp(
     ip_and_port: Vec<(u8, u8, u8, u8, u16)>,
     info_hash: &[u8],
     peer_id: &[u8],
+    piece_index: u32,
+    piece_length: u32
 ) -> Result<Vec<u8>> {
     let (a, b, c, d, port) = ip_and_port[0];
     let ipv4 = Ipv4Addr::new(a, b, c, d);
@@ -114,16 +116,12 @@ pub async fn handle_peer_tcp(
         .read_exact(&mut response)
         .await
         .expect("Couldn't read from stream");
-    println!(r#"************************************************************************************
-    **************************************************************************************************
-    ****************************************************************************************"#);
+
+
     let mut choked: bool = true;
     let mut current_begin: u32 = 0;
-    let piece_index: u32 = 0;
     let block_size: u32 = 16384;
-
     let mut downloaded: Vec<u8> = Vec::new();
-    let piece_length: u32 = 262144; // privremeno (256KB)
 
     loop {
         let res = get_length_payload_id(&mut stream).await;
@@ -161,7 +159,11 @@ pub async fn handle_peer_tcp(
             PeerMessages::Have(index) => {
                 println!("Peer ima piece: {}", index);
             }
-            PeerMessages::Piece { index, begin, block } => {
+            PeerMessages::Piece {
+                index,
+                begin,
+                block,
+            } => {
                 println!(
                     "Dobio block -> index: {}, begin: {}, size: {}",
                     index,
@@ -184,20 +186,46 @@ pub async fn handle_peer_tcp(
                     stream.write_all(&request).await?;
                 }
             }
-            _ => println!("Nije poslat bitfield, ne saljemo interested!")
+            _ => println!("Nije poslat bitfield, ne saljemo interested!"),
         }
     }
+    Ok(downloaded)
+}
+
+pub async fn peer_handshake(
+    ip_and_port: Vec<(u8, u8, u8, u8, u16)>,
+    info_hash: &[u8],
+    peer_id: &[u8],
+) -> Result<Vec<u8>> {
+    let (a, b, c, d, port) = ip_and_port[0];
+    let ipv4 = Ipv4Addr::new(a, b, c, d);
+    let connector = SocketAddr::new(IpAddr::from(ipv4), port);
+
+    let mut buffer: Vec<u8> = Vec::new();
+    buffer.push(19);
+    let protocol = "BitTorrent protocol".as_bytes();
+    buffer.extend_from_slice(protocol);
+    buffer.extend_from_slice(&[0u8; 8]); // reserved
+    buffer.extend_from_slice(info_hash);
+    buffer.extend_from_slice(peer_id);
+
+    let mut stream = TcpStream::connect(connector).await?;
+    stream.write_all(&buffer).await?;
+    let mut response = vec![0u8; 68];
+    stream.read_exact(&mut response).await?;
+
     Ok(response)
 }
 
-
-pub async fn get_length_payload_id(tcp_stream: &mut TcpStream) -> Result<(i32, Option<u8>, Vec<u8>)> {
+pub async fn get_length_payload_id(
+    tcp_stream: &mut TcpStream,
+) -> Result<(i32, Option<u8>, Vec<u8>)> {
     let mut length_bytes = [0u8; 4];
     tcp_stream.read_exact(&mut length_bytes).await?;
     let length = i32::from_be_bytes(length_bytes);
 
     if length == 0 {
-        return Ok((0, None, vec![])); // KEEP ALIVE
+        return Ok((0, None, vec![]));
     }
 
     let mut id_byte = [0u8; 1];
@@ -210,7 +238,7 @@ pub async fn get_length_payload_id(tcp_stream: &mut TcpStream) -> Result<(i32, O
 
     Ok((length, Option::from(id), payload))
 }
-pub fn get_message_type(_length: i32, id: u8, payload: &[u8]) -> PeerMessages{
+pub fn get_message_type(_length: i32, id: u8, payload: &[u8]) -> PeerMessages {
     let id_enum: PeerMessages = match id {
         0 => PeerMessages::Choke,
         1 => PeerMessages::Unchoke,
@@ -219,65 +247,45 @@ pub fn get_message_type(_length: i32, id: u8, payload: &[u8]) -> PeerMessages{
         4 => {
             let piece_index: u32 = u32::from_be_bytes(payload.try_into().expect("PIECE_INDEX"));
             PeerMessages::Have(piece_index)
-        },
+        }
         5 => {
             let bitfield: Vec<u8> = payload.to_vec();
             PeerMessages::Bitfield(bitfield)
-        },
+        }
         6 => {
             let index: u32 = u32::from_be_bytes(payload[0..4].try_into().expect("INDEX"));
             let begin: u32 = u32::from_be_bytes(payload[4..8].try_into().expect("BEGIN"));
             let length: u32 = u32::from_be_bytes(payload[8..12].try_into().expect("LENGTH"));
-            PeerMessages::Request {index, begin, length}
-        },
+            PeerMessages::Request {
+                index,
+                begin,
+                length,
+            }
+        }
         7 => {
             let index: u32 = u32::from_be_bytes(payload[0..4].try_into().expect("INDEX"));
             let begin: u32 = u32::from_be_bytes(payload[4..8].try_into().expect("BEGIN"));
             let block: Vec<u8> = payload[8..].to_vec();
-            PeerMessages::Piece {index, begin, block}
-        },
+            PeerMessages::Piece {
+                index,
+                begin,
+                block,
+            }
+        }
         8 => {
             let index: u32 = u32::from_be_bytes(payload[0..4].try_into().expect("INDEX"));
             let begin: u32 = u32::from_be_bytes(payload[4..8].try_into().expect("BEGIN"));
             let length: u32 = u32::from_be_bytes(payload[8..12].try_into().expect("LENGTH"));
-            PeerMessages::Cancel {index, begin, length}
-        },
+            PeerMessages::Cancel {
+                index,
+                begin,
+                length,
+            }
+        }
         _ => {
             panic!("You didn't provide valid ID");
         }
     };
 
-   id_enum
+    id_enum
 }
-
-
-
-
-
-
-
-
-
-
-// let mut read_length_vec = vec![0u8; 4];
-//
-// stream
-//     .read_exact(&mut read_length_vec)
-//     .await
-//     .expect("Couldn't read from stream");
-//
-// let read_length: &[u8; 4] = read_length_vec.as_array().expect("Couldn't transfer");
-// let length: i32 = i32::from_be_bytes(*read_length);
-// println!("Length: {}", length);
-//
-//
-//
-// let mut msg = vec![0u8; length as usize];
-// stream
-//     .read_exact(&mut msg)
-//     .await
-//     .expect("Couldn't read the rest of message, after ID");
-//
-// let id = msg[0];
-// println!("ID: {}", id);
-// let payload = &msg[1..];
