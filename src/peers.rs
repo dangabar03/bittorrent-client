@@ -186,8 +186,12 @@ pub async fn handle_peer_tcp(
                 }
                 //nastavlja se od novog offset-a
                 if !choked {
-                    let request = build_request(piece_index, current_begin, block_size);
-                    stream.write_all(&request).await?;
+                    let remaining = piece_length - current_begin;
+                    if remaining > 0 {
+                        let request_length = remaining.min(block_size);
+                        let request = build_request(piece_index, current_begin, request_length);
+                        stream.write_all(&request).await?;
+                    }
                 }
             }
             _ => println!("Nije poslat bitfield, ne saljemo interested!"),
